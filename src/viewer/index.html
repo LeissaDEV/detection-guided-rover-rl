@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rover viewer</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --line: #262b35; --text: #e6e8ec; --dim: #8b93a3;
+    --blue: #5aa9ff; --green: #3ccf91; --red: #ff6b6b; --amber: #ffb84d; --violet: #b98bff;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; padding: 14px 20px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 2; }
+  h1 { font-size: 15px; margin: 0 8px 0 0; letter-spacing: .02em; }
+  label { color: var(--dim); font-size: 12px; display: flex; gap: 6px; align-items: center; }
+  select, input, button { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; font: inherit; font-size: 13px; }
+  input[type=number] { width: 80px; }
+  button { cursor: pointer; }
+  button.primary { background: var(--blue); color: #08111f; border-color: var(--blue); font-weight: 600; }
+  button:hover { filter: brightness(1.15); }
+  main { display: grid; grid-template-columns: minmax(360px, 1fr) minmax(340px, 1fr) minmax(340px, 1fr); gap: 16px; padding: 16px 20px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 0 0 10px; font-weight: 600; }
+  canvas { display: block; width: 100%; }
+  #world { aspect-ratio: 1; }
+  #cam { aspect-ratio: 4 / 3; background: #0b0d11; border-radius: 6px; }
+  .row { display: grid; grid-template-columns: 110px 1fr 50px; gap: 10px; align-items: center; margin: 5px 0; }
+  .row .name { font-size: 12.5px; }
+  .row .hint { color: var(--dim); font-size: 11px; display: block; }
+  .bar { position: relative; height: 12px; background: #0b0d11; border-radius: 3px; overflow: hidden; }
+  .bar .mid { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--line); }
+  .bar .fill { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+  .val { font-family: var(--mono); font-size: 12.5px; text-align: right; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px; }
+  .stat { background: #0b0d11; border-radius: 8px; padding: 8px 10px; }
+  .stat b { display: block; font-family: var(--mono); font-size: 18px; font-weight: 600; }
+  .stat span { color: var(--dim); font-size: 11px; }
+  .timeline { display: flex; gap: 10px; align-items: center; margin-top: 10px; }
+  .timeline input { flex: 1; }
+  .outcome { font-weight: 600; }
+  .outcome.reached { color: var(--green); } .outcome.crashed { color: var(--red); } .outcome.timeout { color: var(--amber); }
+  #curves { grid-column: 1 / -1; }
+  .charts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .charts canvas { aspect-ratio: 16 / 9; background: #0b0d11; border-radius: 6px; }
+  .note { color: var(--dim); font-size: 12px; margin: 8px 0 0; }
+  .err { color: var(--red); font-family: var(--mono); font-size: 12px; }
+  .right { display: grid; gap: 16px; align-content: start; }
+  @media (max-width: 1250px) { main { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 820px) { main { grid-template-columns: 1fr; } .charts { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Rover viewer</h1>
+  <label>run <select id="run"></select></label>
+  <label>policy snapshot <select id="ckpt"></select></label>
+  <label>driver <select id="policy"><option value="trained">trained policy</option><option value="random">random actions</option></select></label>
+  <label>seed <input id="seed" type="number" value="10000"></label>
+  <button id="go" class="primary">New episode</button>
+  <button id="play">Pause</button>
+  <label>speed <select id="speed"><option value="0.5">0.5x</option><option value="1" selected>1x (real time)</option><option value="3">3x</option><option value="10">10x</option></select></label>
+  <span id="err" class="err"></span>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>World (top-down, ground truth the agent never sees)</h2>
+    <canvas id="world" width="1000" height="1000"></canvas>
+    <div class="timeline">
+      <span class="val" id="stepLabel">step 0</span>
+      <input id="scrub" type="range" min="0" max="0" value="0">
+      <span class="outcome" id="outcome"></span>
+    </div>
+    <p class="note">Blue = rover and its camera cone. Square = the bottle: green when the detector reports it this frame, red when it does not (outside the cone, too far, or a missed frame). Grey line = path so far.</p>
+  </section>
+
+  <div class="right">
+    <section class="panel">
+      <h2>Camera: what the fake YOLO reports</h2>
+      <canvas id="cam" width="640" height="480"></canvas>
+      <p class="note" id="detText">No detection.</p>
+    </section>
+
+    <section class="panel">
+      <h2>Reward</h2>
+      <div class="stats">
+        <div class="stat"><b id="rStep">0</b><span>this step</span></div>
+        <div class="stat"><b id="rTotal">0</b><span>episode total (the return)</span></div>
+        <div class="stat"><b id="dist">0</b><span>true distance, m</span></div>
+        <div class="stat"><b id="rKind">-</b><span>reward function</span></div>
+      </div>
+      <canvas id="rchart" width="900" height="200" style="aspect-ratio: 9/2; background:#0b0d11; border-radius:6px"></canvas>
+      <p class="note">Line = cumulative reward over this episode. Shaped reward: +2 per meter closer, -0.005 per step, +10 on reaching, -5 on hitting the wall.</p>
+    </section>
+  </div>
+
+  <div class="right">
+    <section class="panel">
+      <h2>Observation: the 7 numbers the policy gets</h2>
+      <div id="obs"></div>
+      <h2 style="margin-top:16px">Action: what the policy outputs</h2>
+      <div id="act"></div>
+    </section>
+  </div>
+
+  <section class="panel" id="curves">
+    <h2>Training curves (live: refreshes every 3 s while train.py runs)</h2>
+    <div class="charts">
+      <canvas id="cSucc" width="640" height="360"></canvas>
+      <canvas id="cRew" width="640" height="360"></canvas>
+      <canvas id="cLen" width="640" height="360"></canvas>
+    </div>
+    <p class="note" id="curveNote">Dashed line = the policy snapshot you are watching. Each point is a 100-episode moving average.</p>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const C = { blue: "#5aa9ff", green: "#3ccf91", red: "#ff6b6b", amber: "#ffb84d", violet: "#b98bff", dim: "#8b93a3", line: "#262b35", text: "#e6e8ec" };
+let runs = [], ep = null, k = 0, playing = true, acc = 0, last = performance.now(), curveData = null;
+
+const OBS = [
+  ["seen now", "1 = detector sees it"],
+  ["bearing", "+ = bottle is right"],
+  ["distance", "/ 5 m, 1 = unknown"],
+  ["last bearing", "memory: where it was"],
+  ["time unseen", "frames / 50"],
+  ["prev forward", "last action[0]"],
+  ["prev turn", "last action[1]"],
+];
+const ACT = [["forward", "<0 = stop, 1 = 0.5 m/s"], ["turn", "+ = left, 1.5 rad/s"]];
+
+function rows(el, spec, prefix) {
+  el.innerHTML = spec.map((s, i) => `<div class="row"><div class="name">${s[0]}<span class="hint">${s[1]}</span></div>
+    <div class="bar"><div class="mid"></div><div class="fill" id="${prefix}${i}"></div></div><div class="val" id="${prefix}v${i}">0</div></div>`).join("");
+}
+rows($("obs"), OBS, "o"); rows($("act"), ACT, "a");
+
+function setBar(id, v, color) {
+  const f = $(id), x = Math.max(-1, Math.min(1, v));
+  f.style.left = (x < 0 ? 50 + x * 50 : 50) + "%";
+  f.style.width = Math.abs(x) * 50 + "%";
+  f.style.background = color;
+  $(id.replace(/(\D)(\d)$/, "$1v$2")).textContent = v.toFixed(2);
+}
+
+async function api(path) {
+  const r = await fetch(path); const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.status); return j;
+}
+
+async function loadRuns(keep) {
+  const prevRun = $("run").value, prevCk = $("ckpt").value;
+  runs = await api("/api/runs");
+  if (!runs.length) { $("err").textContent = "No runs yet. Run: python src/train.py --name baseline"; return false; }
+  $("run").innerHTML = runs.map(r => `<option value="${r.name}">${r.name} (${r.reward})</option>`).join("");
+  if (keep && runs.some(r => r.name === prevRun)) $("run").value = prevRun;
+  fillCkpts(keep ? prevCk : null);
+  return true;
+}
+function fillCkpts(prev) {
+  const run = runs.find(r => r.name === $("run").value);
+  if (!run) return;
+  $("ckpt").innerHTML = run.checkpoints.map(c => `<option value="${c.id}">${c.steps == null ? "final model" : (c.steps / 1000).toFixed(0) + "k steps"}</option>`).join("");
+  if (prev && run.checkpoints.some(c => c.id === prev)) $("ckpt").value = prev;
+  else if (run.checkpoints.length) $("ckpt").value = run.checkpoints[run.checkpoints.length - 1].id;
+}
+
+async function newEpisode() {
+  $("err").textContent = "";
+  try {
+    const q = new URLSearchParams({ run: $("run").value, ckpt: $("ckpt").value, policy: $("policy").value, seed: $("seed").value });
+    ep = await api("/api/episode?" + q);
+    k = 0; acc = 0; playing = true; $("play").textContent = "Pause";
+    $("scrub").max = ep.frames.length - 1;
+    $("rKind").textContent = ep.reward_kind;
+    $("outcome").textContent = "";
+    const jump = new URLSearchParams(location.search).get("step");
+    if (jump) { k = Math.min(+jump, ep.frames.length - 1); playing = false; }
+    draw();
+  } catch (e) { $("err").textContent = e.message; }
+}
+
+function drawWorld() {
+  const cv = $("world"), g = cv.getContext("2d"), W = cv.width, s = W / ep.arena, f = ep.frames[k];
+  const X = x => x * s, Y = y => W - y * s;
+  g.fillStyle = "#0b0d11"; g.fillRect(0, 0, W, W);
+  g.strokeStyle = C.line; g.lineWidth = 1;
+  for (let i = 1; i < ep.arena; i++) { g.beginPath(); g.moveTo(X(i), 0); g.lineTo(X(i), W); g.moveTo(0, Y(i)); g.lineTo(W, Y(i)); g.stroke(); }
+  g.strokeStyle = C.red; g.lineWidth = 4; g.strokeRect(2, 2, W - 4, W - 4);
+  // path
+  g.strokeStyle = "#5c6370"; g.lineWidth = 3; g.beginPath();
+  ep.frames.slice(0, k + 1).forEach((p, i) => i ? g.lineTo(X(p.pos[0]), Y(p.pos[1])) : g.moveTo(X(p.pos[0]), Y(p.pos[1]))); g.stroke();
+  // camera cone (to max range)
+  const hf = ep.hfov_deg * Math.PI / 360, [px, py] = f.pos, R = ep.max_range;
+  g.fillStyle = "rgba(90,169,255,0.08)"; g.strokeStyle = "rgba(90,169,255,0.45)"; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(X(px), Y(py));
+  for (let t = -hf; t <= hf + 1e-6; t += hf / 20) g.lineTo(X(px + R * Math.cos(f.heading + t)), Y(py + R * Math.sin(f.heading + t)));
+  g.closePath(); g.fill(); g.stroke();
+  // reach circle + target
+  const [tx, ty] = ep.target, seen = f.dets.length > 0;
+  g.strokeStyle = "rgba(60,207,145,0.4)"; g.setLineDash([8, 8]); g.beginPath(); g.arc(X(tx), Y(ty), ep.reach * s, 0, 7); g.stroke(); g.setLineDash([]);
+  g.fillStyle = seen ? C.green : C.red; g.fillRect(X(tx) - 14, Y(ty) - 14, 28, 28);
+  // rover
+  g.save(); g.translate(X(px), Y(py)); g.rotate(-f.heading);
+  g.fillStyle = C.blue; g.beginPath(); g.moveTo(26, 0); g.lineTo(-18, 17); g.lineTo(-10, 0); g.lineTo(-18, -17); g.closePath(); g.fill();
+  g.restore();
+}
+
+function drawCam() {
+  const cv = $("cam"), g = cv.getContext("2d"), [iw, ih] = ep.img, f = ep.frames[k];
+  g.fillStyle = "#0b0d11"; g.fillRect(0, 0, iw, ih);
+  g.fillStyle = "#131720"; g.fillRect(0, ih / 2, iw, ih / 2);
+  g.strokeStyle = C.line; g.beginPath(); g.moveTo(iw / 2, 0); g.lineTo(iw / 2, ih); g.stroke();
+  g.font = "16px ui-monospace, Menlo, monospace";
+  if (!f.dets.length) {
+    g.fillStyle = C.dim; g.fillText("no detection this frame", 16, 28);
+    $("detText").textContent = "No detection. The policy only has its memory (last bearing, time unseen) to go on.";
+    return;
+  }
+  for (const d of f.dets) {
+    const [x1, y1, x2, y2] = d.box;
+    g.strokeStyle = C.green; g.lineWidth = 3; g.strokeRect(x1, y1, x2 - x1, y2 - y1);
+    g.fillStyle = C.green; g.fillText(`bottle ${d.conf}  ${d.dist_m}m  ${d.bearing_deg > 0 ? "+" : ""}${d.bearing_deg}°`, Math.max(4, Math.min(x1, iw - 260)), Math.max(20, y1 - 8));
+    $("detText").textContent = `Detection(cls="bottle", conf=${d.conf}, bearing=${d.bearing_deg}°, distance_m=${d.dist_m}). True distance is ${f.dist} m: the gap is the pinhole estimate error.`;
+  }
+}
+
+function drawReward() {
+  const cv = $("rchart"), g = cv.getContext("2d"), W = cv.width, H = cv.height, fr = ep.frames;
+  g.fillStyle = "#0b0d11"; g.fillRect(0, 0, W, H);
+  const tot = fr.map(f => f.total), lo = Math.min(0, ...tot), hi = Math.max(1, ...tot), n = Math.max(fr.length - 1, 1);
+  const X = i => 10 + (W - 20) * i / n, Y = v => H - 12 - (H - 24) * (v - lo) / (hi - lo);
+  g.strokeStyle = C.line; g.beginPath(); g.moveTo(10, Y(0)); g.lineTo(W - 10, Y(0)); g.stroke();
+  g.strokeStyle = "#3a4150"; g.lineWidth = 2; g.beginPath(); tot.forEach((v, i) => i ? g.lineTo(X(i), Y(v)) : g.moveTo(X(i), Y(v))); g.stroke();
+  g.strokeStyle = C.violet; g.lineWidth = 3; g.beginPath(); tot.slice(0, k + 1).forEach((v, i) => i ? g.lineTo(X(i), Y(v)) : g.moveTo(X(i), Y(v))); g.stroke();
+  g.fillStyle = C.violet; g.beginPath(); g.arc(X(k), Y(tot[k]), 5, 0, 7); g.fill();
+}
+
+function draw() {
+  if (!ep) return;
+  const f = ep.frames[k];
+  drawWorld(); drawCam(); drawReward();
+  f.obs.forEach((v, i) => setBar("o" + i, v, i === 0 ? C.green : i < 3 ? C.blue : i < 5 ? C.amber : C.dim));
+  f.action.forEach((v, i) => setBar("a" + i, v, C.violet));
+  $("rStep").textContent = (f.reward >= 0 ? "+" : "") + f.reward.toFixed(3);
+  $("rStep").style.color = f.reward > 0 ? C.green : f.reward < 0 ? C.red : C.text;
+  $("rTotal").textContent = f.total.toFixed(2);
+  $("dist").textContent = f.dist.toFixed(2);
+  $("scrub").value = k;
+  $("stepLabel").textContent = `step ${k} / ${ep.frames.length - 1}  (${(k / 10).toFixed(1)} s)`;
+  if (k === ep.frames.length - 1) { $("outcome").textContent = ep.outcome; $("outcome").className = "outcome " + ep.outcome; }
+  else $("outcome").textContent = "";
+  drawCurves();
+}
+
+function tick(now) {
+  const dt = (now - last) / 1000; last = now;
+  if (ep && playing && k < ep.frames.length - 1) {
+    acc += dt * 10 * parseFloat($("speed").value);   // env runs at 10 Hz
+    if (acc >= 1) { k = Math.min(ep.frames.length - 1, k + Math.floor(acc)); acc %= 1; draw(); }
+  }
+  requestAnimationFrame(tick);
+}
+
+function chart(id, xs, ys, title, color, yMax, marker) {
+  const cv = $(id), g = cv.getContext("2d"), W = cv.width, H = cv.height, L = 52, B = 34, T = 30, Rr = 14;
+  g.fillStyle = "#0b0d11"; g.fillRect(0, 0, W, H);
+  g.fillStyle = C.text; g.font = "600 17px -apple-system, sans-serif"; g.fillText(title, L, 21);
+  if (!xs.length) { g.fillStyle = C.dim; g.font = "14px sans-serif"; g.fillText("no episodes logged yet", L, H / 2); return; }
+  const xMax = Math.max(...xs, marker || 0), lo = Math.min(0, ...ys), hi = yMax ?? (Math.max(...ys) * 1.1 || 1);
+  const X = x => L + (W - L - Rr) * x / xMax, Y = y => H - B - (H - B - T) * (y - lo) / (hi - lo);
+  g.strokeStyle = C.line; g.lineWidth = 1; g.fillStyle = C.dim; g.font = "12px ui-monospace, Menlo, monospace";
+  for (let i = 0; i <= 4; i++) {
+    const v = lo + (hi - lo) * i / 4; g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(W - Rr, Y(v)); g.stroke();
+    g.fillText(Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1), 6, Y(v) + 4);
+  }
+  for (let i = 0; i <= 4; i++) { const v = xMax * i / 4; g.fillText((v / 1000).toFixed(0) + "k", X(v) - 10, H - 12); }
+  if (marker != null) { g.strokeStyle = C.amber; g.setLineDash([6, 6]); g.beginPath(); g.moveTo(X(marker), T); g.lineTo(X(marker), H - B); g.stroke(); g.setLineDash([]); }
+  g.strokeStyle = color; g.lineWidth = 2.5; g.beginPath(); xs.forEach((x, i) => i ? g.lineTo(X(x), Y(ys[i])) : g.moveTo(X(x), Y(ys[i]))); g.stroke();
+}
+
+function drawCurves() {
+  if (!curveData) return;
+  const run = runs.find(r => r.name === $("run").value);
+  const ck = run && run.checkpoints.find(c => c.id === $("ckpt").value);
+  const m = ck ? (ck.steps ?? curveData.steps[curveData.steps.length - 1]) : null;
+  const d = curveData;
+  chart("cSucc", d.steps, d.success, "Success rate %  (the task)", C.green, 100, m);
+  chart("cRew", d.steps, d.reward, "Episode reward  (what PPO maximizes)", C.violet, null, m);
+  chart("cLen", d.steps, d.length, "Episode length, steps", C.blue, null, m);
+  $("curveNote").textContent = `${d.episodes || 0} episodes logged. Dashed amber line = the policy snapshot you are watching. 100-episode moving average.`;
+}
+
+async function refreshCurves() {
+  try {
+    if ($("run").value) { curveData = await api("/api/curves?run=" + encodeURIComponent($("run").value)); drawCurves(); }
+    const before = JSON.stringify(runs.map(r => [r.name, r.checkpoints.length]));
+    const r2 = await api("/api/runs");
+    if (JSON.stringify(r2.map(r => [r.name, r.checkpoints.length])) !== before) await loadRuns(true);
+  } catch (e) { /* server restarting: ignore */ }
+}
+
+$("run").onchange = async () => { fillCkpts(); await refreshCurves(); newEpisode(); };
+$("ckpt").onchange = newEpisode;
+$("policy").onchange = newEpisode;
+$("go").onclick = () => { $("seed").value = +$("seed").value + 1; newEpisode(); };
+$("play").onclick = () => {
+  if (ep && k === ep.frames.length - 1) { k = 0; playing = true; } else playing = !playing;
+  $("play").textContent = playing ? "Pause" : "Play"; draw();
+};
+$("scrub").oninput = e => { k = +e.target.value; playing = false; $("play").textContent = "Play"; draw(); };
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" && e.target.type === "number") return;
+  if (e.code === "Space") { e.preventDefault(); $("play").click(); }
+  if (e.key === "n") $("go").click();
+  if (ep && e.key === "ArrowRight") { k = Math.min(ep.frames.length - 1, k + 1); playing = false; draw(); }
+  if (ep && e.key === "ArrowLeft") { k = Math.max(0, k - 1); playing = false; draw(); }
+});
+
+(async () => {
+  if (await loadRuns(false)) { await refreshCurves(); newEpisode(); }
+  setInterval(refreshCurves, 3000);
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
