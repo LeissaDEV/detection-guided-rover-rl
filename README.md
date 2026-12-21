@@ -1,9 +1,12 @@
 # Rover RL: drive to the litter
 
-Phase 2 of the litter project. A rover in a small 2D world learns, with PPO, to drive up to a bottle.
-It never sees the map. It only sees what the phase-1 detector would report: a list of
-`Detection` objects (bearing + estimated distance), the same class the litter detector uses.
-So when the real YOLO model is trained, its output plugs into the same policy input.
+This is part 2 of a two-part litter project. Part 1 is a YOLO object detector for litter (based on the TACO
+dataset), which is still in progress and not in this repo. Part 2, this repo, is the decision-maker:
+a rover in a small 2D world learns, with PPO, to drive up to a bottle.
+
+It never sees the map. It only sees what the detector would report: a list of `Detection` objects
+(bearing + estimated distance). In this repo the detections are simulated, so it runs on its own.
+When the real detector is trained, its output plugs into the same policy input.
 
 Reference result (my run, 300k steps, ~1 min on 4 CPU cores):
 trained policy **96.5% success**, 0% crashes, ~69 steps (6.9 s) to reach.
