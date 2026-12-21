@@ -2,7 +2,7 @@
 
 Phase 2 of the litter project. A rover in a small 2D world learns, with PPO, to drive up to a bottle.
 It never sees the map. It only sees what the phase-1 detector would report: a list of
-`Detection` objects (bearing + estimated distance), imported straight from `../litter-detector`.
+`Detection` objects (bearing + estimated distance), the same class the litter detector uses.
 So when the real YOLO model is trained, its output plugs into the same policy input.
 
 Reference result (my run, 300k steps, ~1 min on 4 CPU cores):
@@ -15,12 +15,10 @@ A random policy on the same 200 eval seeds: 3.5% success, 72% crashes.
 
 ## Setup (5 min, once)
 
-The two repos must sit side by side:
-```
-UYGULAMA/
-  litter-detector/
-  rover-rl/          <- you are here
-```
+This repo is standalone: it carries its own copy of the detector's `Detection` class
+(`src/rover/detection.py`) and camera config (`configs/camera.yaml`), so you do not need the
+litter-detector folder next to it. If you change either file in the detector project, copy the change here too.
+
 ```bash
 cd ~/Coding:Projects/AIML/UYGULAMA/rover-rl
 python3 --version            # needs 3.10+. If it says 3.9: brew install python@3.12, then use python3.12 below
@@ -185,7 +183,9 @@ Done when: you have one sentence like "miss_prob 0.4 drops success from 96% to X
 
 ## Layout
 ```
-src/rover/contract.py   imports Detection + CameraModel from ../litter-detector (no copy)
+src/rover/detection.py  Detection + CameraModel (copy of litter-detector's gpd/detection.py)
+src/rover/contract.py   exposes Detection, CameraModel and the camera config path
+configs/camera.yaml     camera FOV + real object widths (copy of litter-detector's)
 src/rover/obs.py        list[Detection] -> 7-number observation (shared by sim and real camera)
 src/rover/env.py        the Gymnasium world, fake detector, reward
 src/train.py            PPO training (Stable-Baselines3)
