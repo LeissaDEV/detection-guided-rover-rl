@@ -1,0 +1,11 @@
+# Camera + object geometry. Copied from the litter-detector project (configs/camera.yaml).
+# Keep the two in sync: this turns a 2D box into bearing/distance for the RL agent.
+camera:
+  hfov_deg: 70.0        # horizontal field of view of your webcam
+  image_width: 640
+  image_height: 480
+pieces:                 # class name -> typical real-world width in meters (side view)
+  bottle: 0.07
+  can: 0.066
+  cup: 0.08
+  carton: 0.07
