@@ -20,11 +20,11 @@ This repo is standalone: it carries its own copy of the detector's `Detection` c
 litter-detector folder next to it. If you change either file in the detector project, copy the change here too.
 
 ```bash
-cd ~/Coding:Projects/AIML/UYGULAMA/rover-rl
+git clone https://github.com/LeissaDEV/rover-rl.git
+cd rover-rl
 python3 --version            # needs 3.10+. If it says 3.9: brew install python@3.12, then use python3.12 below
-# The venv lives OUTSIDE this folder: the ":" in "Coding:Projects" breaks a venv's PATH.
-python3 -m venv ~/.venvs/rover
-source ~/.venvs/rover/bin/activate       # run this in every new terminal
+python3 -m venv .venv
+source .venv/bin/activate    # run this in every new terminal
 pip install -r requirements.txt
 pytest -q                    # 5 passed = the sim and the Detection contract agree
 ```
