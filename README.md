@@ -41,12 +41,13 @@ optimistic detector (see "Honest limits" below), so it shows the pipeline works,
 - **What we learned:** Evaluation on unseen seeds (96.5%) matched the training success (~97%), so the agent
   generalised instead of memorising maps.
 
-### 2. `hackable`: reward hacking on purpose (reference run)
-- **Settings:** `--reward hackable`: +0.1 for every step the bottle is in view, +1 for reaching it.
-- **Result:** More than double the reward of the baseline (34 vs 15) and **0% success**. Around 50k steps it was
-  reaching the bottle 65% of the time, then it unlearned it.
+### 2. `hackable`: reward hacking on purpose
+- **Settings:** `--reward hackable`: +0.1 for every step the bottle is in view, +1 for reaching it. 300k steps, 0.3 min.
+- **Result:** Mean reward **33.99**, more than double the baseline's (~15), and **0% success**, 0% crashes:
+  it never reaches the bottle. Random policy on the same seeds: 3.0% success, 71.5% crashes.
+- **Curves (reference run, not mine):** around 50k steps it was reaching the bottle 65% of the time, then it unlearned it.
 
-![Reward hacking: reward goes up, success goes to zero](docs/reward_hacking_curves.png)
+![Reward hacking: reward goes up, success goes to zero (reference run)](docs/reward_hacking_curves.png)
 
 - **What we learned:** Reaching the bottle ends the episode and stops the free +0.1 per step. Staring at the
   bottle for 400 steps pays 40; reaching it pays about 1. The agent optimizes the reward, not the intention.
