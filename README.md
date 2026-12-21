@@ -20,9 +20,11 @@ When the real detector is trained, its output plugs into the same policy input.
 | Policy | Success | Crash | Steps to reach |
 |---|---|---|---|
 | Trained PPO (`baseline`, 300k steps) | **96.5%** | 0% | ~69 (6.9 s) |
-| Random | 5.5% | 73% | - |
+| Trained PPO, training seeds 1 / 2 / 3 | **96.5% / 96.5% / 96.0%** | 0% | ~68 |
+| Random | 2 to 6% | 71 to 76% | - |
 
-200 evaluation episodes on seeds that training never saw. This is a **toy 2D simulator** with a simulated,
+200 evaluation episodes on seeds that training never saw. The random policy's actions are not seeded, so its number
+changes a little every time you run `evaluate.py` (I saw 3.0%, 4.5% and 5.5%). This is a **toy 2D simulator** with a simulated,
 optimistic detector (see "Honest limits" below), so it shows the pipeline works, not that a real robot will.
 
 > The terminal commands are at the bottom of this page.
@@ -41,13 +43,19 @@ optimistic detector (see "Honest limits" below), so it shows the pipeline works,
 - **What we learned:** Evaluation on unseen seeds (96.5%) matched the training success (~97%), so the agent
   generalised instead of memorising maps.
 
-### 2. `hackable`: reward hacking on purpose
+### 2. `seed1`, `seed2`, `seed3`: is the result real?
+- **Settings:** same as `baseline`, with `--seed 1`, `--seed 2`, `--seed 3`. Trained on a cloud CPU with the same code, not on my Mac.
+- **Result:** 96.5%, 96.5% and 96.0% success, 0% crashes, ~68 steps to reach. All three pass 95% success at about 50k steps.
+- **What we learned:** One seed is an anecdote. Three seeds agree within half a point, so 96% is the real number, not luck.
+
+### 3. `hackable`: reward hacking on purpose
 - **Settings:** `--reward hackable`: +0.1 for every step the bottle is in view, +1 for reaching it. 300k steps, 0.3 min.
 - **Result:** Mean reward **33.99**, more than double the baseline's (~15), and **0% success**, 0% crashes:
   it never reaches the bottle. Random policy on the same seeds: 3.0% success, 71.5% crashes.
-- **Curves (reference run, not mine):** around 50k steps it was reaching the bottle 65% of the time, then it unlearned it.
+- **Curves** (from a re-run with the same code, next to the 3 seeds): around 50k steps it was reaching the bottle 65% of the time, then it unlearned it. Episode length goes to
+  the 400-step limit: it just keeps the bottle in view until time runs out.
 
-![Reward hacking: reward goes up, success goes to zero (reference run)](docs/reward_hacking_curves.png)
+![Seeds 1-3 vs hackable: reward goes up, success goes to zero](docs/reward_hacking_curves.png)
 
 - **What we learned:** Reaching the bottle ends the episode and stops the free +0.1 per step. Staring at the
   bottle for 400 steps pays 40; reaching it pays about 1. The agent optimizes the reward, not the intention.
@@ -56,7 +64,6 @@ optimistic detector (see "Honest limits" below), so it shows the pipeline works,
 ### Next experiments (not run yet)
 - Worse detector: `miss_prob=0.4` in `src/rover/env.py` DEFAULTS. How much does success drop?
 - Short-sighted agent: `gamma: 0.9` in `configs/ppo.yaml`.
-- Is the result real: train the baseline with `--seed 1`, `--seed 2`, `--seed 3` and plot them together. One seed is an anecdote.
 
 ---
 
