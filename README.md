@@ -23,8 +23,8 @@ This repo is standalone: it carries its own copy of the detector's `Detection` c
 litter-detector folder next to it. If you change either file in the detector project, copy the change here too.
 
 ```bash
-git clone https://github.com/LeissaDEV/rover-rl.git
-cd rover-rl
+git clone https://github.com/LeissaDEV/detection-guided-rover-rl.git
+cd detection-guided-rover-rl
 python3 --version            # needs 3.10+. If it says 3.9: brew install python@3.12, then use python3.12 below
 python3 -m venv .venv
 source .venv/bin/activate    # run this in every new terminal
