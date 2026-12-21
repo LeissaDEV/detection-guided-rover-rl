@@ -1,0 +1,15 @@
+# PPO hyperparameters. Defaults are fine for this env; change ONE thing at a time.
+total_timesteps: 300000
+n_envs: 8              # parallel copies of the world (more data per update)
+n_steps: 512           # steps per env before each update -> 8*512 = 4096 samples/update
+batch_size: 256
+n_epochs: 10           # passes over each batch of data
+learning_rate: 0.0003
+gamma: 0.99            # how much the future matters (0.99 ~ looks ~100 steps ahead)
+gae_lambda: 0.95
+clip_range: 0.2        # the "proximal" part: max policy change per update
+ent_coef: 0.0          # >0 pushes exploration
+net_arch: [64, 64]
+seed: 0
+env:
+  reward: shaped       # try "hackable" in milestone 4
